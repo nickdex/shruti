@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Debug overlay only: permits plain HTTP so the webview can reach a local
+     Smriti server (e.g. http://10.0.2.2:8080) during development. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

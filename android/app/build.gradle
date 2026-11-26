@@ -41,6 +41,16 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Suffixing the id lets the debug APK install side by side with the
+            // release/Obtainium app, each keeping its own Smriti host and API key.
+            // The "Shruti Debug" label and shortcut targetPackage come from the
+            // app/src/debug resource overlay.
+            applicationIdSuffix ".debug"
+            // Local Smriti servers (e.g. 10.0.2.2) run plain HTTP; Capacitor's
+            // webview needs cleartext for http://10.0.2.2.
+            debuggable true
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

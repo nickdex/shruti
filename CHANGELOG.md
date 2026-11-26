@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Debug APK installs side by side with the release app
+  (`dev.shruti.capture.debug`, labeled "Shruti Debug"), so development and
+  production keep separate Smriti hosts and API keys. Debug builds also permit
+  plain HTTP for a local Smriti server; release builds stay HTTPS-only.
+
 ## [0.4.0] - 2026-11-26
 
 ### Added

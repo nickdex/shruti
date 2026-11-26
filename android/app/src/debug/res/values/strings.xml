@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Debug overlay: distinguishes the side-by-side debug install from the
+     release/Obtainium app. -->
+<resources>
+    <string name="app_name">Shruti Debug</string>
+    <string name="title_activity_main">Shruti Debug</string>
+    <string name="widget_record">Record with Shruti Debug</string>
+</resources>

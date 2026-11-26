@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Release default: HTTPS only (Android's implicit behavior, made explicit).
+     The debug source set overrides this to allow plain HTTP for local Smriti. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
