@@ -105,23 +105,23 @@
                        (is false (str error))
                        (done))))))
 
-(deftest browser-mode-cannot-perform-secure-group-discovery
+(deftest browser-mode-cannot-perform-secure-space-discovery
   (async done
-         (-> (transport/fetch-groups!
+         (-> (transport/fetch-spaces!
               (transport/create "https://example.test/api/command" (constantly nil))
-              "/api/groups")
+              "/api/spaces")
              (.then (fn [_]
                       (is false "browser discovery must not fall back to a token-less request")
                       (done)))
              (.catch (fn [error]
-                       (is (= "Group selection is available in the Android app."
+                       (is (= "Space selection is available in the Android app."
                               (.-message error)))
                        (done))))))
 
-(deftest native-group-discovery-passes-only-a-same-origin-path
+(deftest native-space-discovery-passes-only-a-same-origin-path
   (async done
          (let [options (atom nil)
-               plugin #js {:fetchGroups
+               plugin #js {:fetchSpaces
                            (fn [_ request]
                              (reset! options request)
                              (js/Promise.resolve
@@ -130,27 +130,27 @@
                                    :cached true
                                    :authRequired false
                                    :fetchedAt "2026-09-08T12:00:00.000Z"
-                                   :body #js {:groups #js [#js {:id "group-1"
+                                   :body #js {:spaces #js [#js {:id "space-1"
                                                                 :name "Family"}]
-                                              :quickPicks #js ["group-1"]
+                                              :quickPicks #js ["space-1"]
                                               :quickPicksConfigured true}}))}]
            (install-native-plugin! plugin)
            (let [transport* (transport/create "https://example.test/api/command"
                                               (constantly nil))]
-             (-> (transport/fetch-groups! transport* "/api/groups")
+             (-> (transport/fetch-spaces! transport* "/api/spaces")
                  (.then
                   (fn [result]
                     (remove-native-plugin!)
                     (testing "the native bridge receives no credential and no absolute URL"
-                      (is (= {"path" "/api/groups"} (js->clj @options))))
+                      (is (= {"path" "/api/spaces"} (js->clj @options))))
                     (is (= true (:ok? result)))
                     (is (= 200 (:status result)))
                     (is (= true (:cached? result)))
                     (is (= false (:auth-required? result)))
                     (is (= "2026-09-08T12:00:00.000Z" (:fetched-at result)))
                     (is (nil? (:error result)))
-                    (is (= {:groups [{:id "group-1" :name "Family"}]
-                            :quickPicks ["group-1"]
+                    (is (= {:spaces [{:id "space-1" :name "Family"}]
+                            :quickPicks ["space-1"]
                             :quickPicksConfigured true}
                            (:body result)))
                     (done)))
@@ -159,9 +159,9 @@
                            (is false (str error))
                            (done)))))))))
 
-(deftest native-group-discovery-reports-expired-credentials
+(deftest native-space-discovery-reports-expired-credentials
   (async done
-         (let [plugin #js {:fetchGroups
+         (let [plugin #js {:fetchSpaces
                            (fn [_ _]
                              (js/Promise.resolve
                               #js {:status 401
@@ -173,7 +173,7 @@
            (install-native-plugin! plugin)
            (let [transport* (transport/create "https://example.test/api/command"
                                               (constantly nil))]
-             (-> (transport/fetch-groups! transport* "/api/groups")
+             (-> (transport/fetch-spaces! transport* "/api/spaces")
                  (.then
                   (fn [result]
                     (remove-native-plugin!)
@@ -186,24 +186,24 @@
                            (is false (str error))
                            (done))))))))
 
-(deftest native-group-discovery-surfaces-a-refused-path
+(deftest native-space-discovery-surfaces-a-refused-path
   (async done
-         (let [plugin #js {:fetchGroups
+         (let [plugin #js {:fetchSpaces
                            (fn [_ _]
                              (js/Promise.reject
-                              #js {:code "INVALID_GROUPS_REQUEST"
-                                   :message "Groups path must stay on the configured host."}))}]
+                              #js {:code "INVALID_SPACES_REQUEST"
+                                   :message "Spaces path must stay on the configured host."}))}]
            (install-native-plugin! plugin)
            (let [transport* (transport/create "https://example.test/api/command"
                                               (constantly nil))]
-             (-> (transport/fetch-groups! transport* "https://evil.test/api/groups")
+             (-> (transport/fetch-spaces! transport* "https://evil.test/api/spaces")
                  (.then (fn [_]
                           (remove-native-plugin!)
                           (is false "a cross-origin discovery request must be refused")
                           (done)))
                  (.catch (fn [error]
                            (remove-native-plugin!)
-                           (is (= "Groups path must stay on the configured host."
+                           (is (= "Spaces path must stay on the configured host."
                                   (.-message error)))
-                           (is (= "INVALID_GROUPS_REQUEST" (:code (ex-data error))))
+                           (is (= "INVALID_SPACES_REQUEST" (:code (ex-data error))))
                            (done))))))))

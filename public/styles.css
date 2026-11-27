@@ -224,28 +224,28 @@ button { font: inherit; }
   color: #fff;
 }
 
-.dest-pill.all-groups {
+.dest-pill.all-spaces {
   border-style: dashed;
   color: var(--muted);
   background: transparent;
 }
 
-.groups-note {
+.spaces-note {
   margin: 0;
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.4;
 }
 
-.groups-note.error { color: var(--danger); }
+.spaces-note.error { color: var(--danger); }
 
-.group-list {
+.space-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
   gap: 8px;
 }
 
-.group-option {
+.space-option {
   min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -259,7 +259,7 @@ button { font: inherit; }
   overflow-wrap: anywhere;
 }
 
-.group-option.selected {
+.space-option.selected {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
@@ -548,7 +548,7 @@ button { font: inherit; }
 }
 
 .dest-pill:focus-visible,
-.group-option:focus-visible,
+.space-option:focus-visible,
 .review-text:focus-visible,
 .review-action:focus-visible,
 .pending-select:focus-visible,

@@ -2,10 +2,10 @@
   "Smriti's authenticated HTTP wire mapping.
 
    A capture becomes a scripted journal command, and the same configured
-   connection reads the User's Groups and ordered quick picks for the
+   connection reads the User's Spaces and ordered quick picks for the
    destination pills. The mapping lives apart from the transport that
    sends it, so the transport stays usable for any JSON command
-   endpoint. Only non-secret Group ids and names leave the native bridge;
+   endpoint. Only non-secret Space ids and names leave the native bridge;
    the bearer key never reaches JavaScript."
   (:require [clojure.string :as str]
             [shruti.infra.command-transport :as transport]))
@@ -15,10 +15,10 @@
    a label and the app appends it to whatever server host the user enters."
   "/api/command")
 
-(def groups-path
-  "Smriti's authenticated Group discovery path. It lists every Group the key's
+(def spaces-path
+  "Smriti's authenticated Space discovery path. It lists every Space the key's
    User currently belongs to plus that User's ordered quick picks."
-  "/api/groups")
+  "/api/spaces")
 
 (defn- without-trailing-slashes [url]
   (str/replace url #"/+$" ""))
@@ -43,15 +43,15 @@
       (str/ends-with? base command-path) base
       :else (str base command-path))))
 
-(defn groups-endpoint-url
-  "The full GET target for Group discovery on the same server origin. Blank
+(defn spaces-endpoint-url
+  "The full GET target for Space discovery on the same server origin. Blank
    when no server is configured, so the caller can refuse before asking the
    native bridge for a credential."
   [url]
   (let [base (base-url url)]
     (if (str/blank? base)
       ""
-      (str base groups-path))))
+      (str base spaces-path))))
 
 (defn- submitted-text [request]
   (some-> (get-in request [:local :submitted :text])
@@ -67,18 +67,18 @@
               str/trim
               not-empty)))
 
-(defn- submitted-group-id [request]
+(defn- submitted-space-id [request]
   (let [submitted (get-in request [:local :submitted])]
-    (if (contains? submitted :group-id)
-      (:group-id submitted)
-      (get-in request [:destination :group-id]))))
+    (if (contains? submitted :space-id)
+      (:space-id submitted)
+      (get-in request [:destination :space-id]))))
 
 (defn capture->command
   "The JSON body Smriti's /api/command accepts for a text-bearing capture.
 
    `client-request-id` is the capture id: Smriti deduplicates one User's
    submissions by it, so an automatic retry of this same body cannot create
-   a second Entry. `group-id` is the snapshotted destination and is omitted
+   a second Entry. `space-id` is the snapshotted destination and is omitted
    for Private. Both come from the submitted snapshot, which stays frozen
    across retries; a corrected failed message updates only its snapshot
    destination.
@@ -89,65 +89,65 @@
    no final text, because the command creates an entry from text only."
   [request]
   (when-let [text (final-text request)]
-    (let [group-id (some-> (submitted-group-id request) str str/trim not-empty)]
+    (let [space-id (some-> (submitted-space-id request) str str/trim not-empty)]
       (cond-> {"command/name" "journal/create-entry"
                "text" text
                "client-request-id" (str (:id request))
                "tags" ["shruti" "todo"]}
-        group-id (assoc "group-id" group-id)
+        space-id (assoc "space-id" space-id)
         (not (str/blank? (str (:occurred-at request))))
         (assoc "created-at" (:occurred-at request))))))
 
-(defn- group-entry [group]
-  (when-let [id (some-> (:id group) str not-empty)]
+(defn- space-entry [space]
+  (when-let [id (some-> (:id space) str not-empty)]
     {:id id
-     :name (or (some-> (:name group) str) "")}))
+     :name (or (some-> (:name space) str) "")}))
 
-(defn groups-payload->discovery
-  "Smriti's Group payload as the destination UI consumes it.
+(defn spaces-payload->discovery
+  "Smriti's Space payload as the destination UI consumes it.
 
    Only stable ids and display names are kept; quick picks stay in the
-   server's order and are limited to Groups present in this same payload,
-   so a stale cache can never point at a Group it does not list. An empty
-   pick list is a real answer, never padded locally: which Groups are
+   server's order and are limited to Spaces present in this same payload,
+   so a stale cache can never point at a Space it does not list. An empty
+   pick list is a real answer, never padded locally: which Spaces are
    pinned is Smriti's policy, not the plugin's."
   [payload {:keys [cached? auth-required?]}]
-  (let [groups (vec (keep group-entry (:groups payload)))
-        ids (into #{} (map :id) groups)
+  (let [spaces (vec (keep space-entry (:spaces payload)))
+        ids (into #{} (map :id) spaces)
         picks (->> (:quickPicks payload)
                    (keep (fn [pick] (some-> (:id pick) str not-empty)))
                    (filter #(contains? ids %))
                    (take 3)
                    vec)]
     {:configured? true
-     :groups groups
+     :spaces spaces
      :quick-picks picks
      :quick-picks-configured? (true? (:quickPicksConfigured payload))
      :stale? (boolean cached?)
      :auth-required? (boolean auth-required?)}))
 
-(defn discover-groups!
-  "Fetch the User's current Groups and ordered quick picks through the
+(defn discover-spaces!
+  "Fetch the User's current Spaces and ordered quick picks through the
    credential-owning transport.
 
-   Resolves `{:configured? true :groups :quick-picks
+   Resolves `{:configured? true :spaces :quick-picks
    :quick-picks-configured? :stale? :auth-required?}`. A stale payload is
    served only by the native cache and is always labeled `:stale? true`;
-   with no cache, or when the server returns no Group list, the promise
+   with no cache, or when the server returns no Space list, the promise
    rejects with a readable Error. Cached ids are for selection only and
    never authorize a write: Smriti rechecks membership on delivery."
   [system]
   (if-let [transport (:delivery-configuration system)]
-    (-> (transport/fetch-groups! transport groups-path)
+    (-> (transport/fetch-spaces! transport spaces-path)
         (.then
          (fn [{:keys [body cached? auth-required? error]}]
-           (if (and (map? body) (sequential? (:groups body)))
-             (groups-payload->discovery body
+           (if (and (map? body) (sequential? (:spaces body)))
+             (spaces-payload->discovery body
                                         {:cached? cached?
                                          :auth-required? auth-required?})
              (throw (ex-info (or (:message error)
-                                 "Smriti returned no Group list.")
-                             {:code :groups-unavailable}))))))
+                                 "Smriti returned no Space list.")
+                             {:code :spaces-unavailable}))))))
     (js/Promise.reject
      (js/Error. "The Smriti connection is not configured."))))
 

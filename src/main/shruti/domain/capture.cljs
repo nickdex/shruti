@@ -1,7 +1,7 @@
 (ns shruti.domain.capture
   (:require [clojure.string :as str]))
 
-(def schema-version 1)
+(def schema-version 2)
 
 (def source-kinds #{:voice :text :audio :url :clipboard})
 (def entrypoints #{:app :share-sheet :widget :shortcut :quick-settings :app-intent
@@ -35,6 +35,34 @@
     (.call random-uuid js/crypto)
     (str (random-uuid) "-" (.getTime (js/Date.)))))
 
+(defn migrate-capture
+  "Upgrade a persisted CaptureRequest from the Group-era schema.
+
+   The destination and submitted snapshot were stored under `:group-id`;
+   schema 2 stores the same stable Smriti Space id under `:space-id`. A
+   current record passes through unchanged, so this stays safe to call on
+   every read."
+  [request]
+  (if (< (:schema-version request 1) 2)
+    (let [space-id (or (get-in request [:destination :space-id])
+                       (get-in request [:destination :group-id]))
+          submitted (get-in request [:local :submitted])
+          submitted-space-id (or (:space-id submitted) (:group-id submitted))]
+      (cond-> (-> request
+                  (assoc :schema-version 2)
+                  (update :destination
+                          (fn [destination]
+                            (-> destination
+                                (dissoc :group-id)
+                                (assoc :space-id space-id)))))
+        submitted
+        (update-in [:local :submitted]
+                   (fn [snapshot]
+                     (-> snapshot
+                         (dissoc :group-id)
+                         (assoc :space-id submitted-space-id))))))
+    request))
+
 (defn- required! [value label]
   (when (or (nil? value) (and (string? value) (str/blank? value)))
     (throw (ex-info (str label " is required") {:label label})))
@@ -46,11 +74,11 @@
        (contains? platforms platform)))
 
 (defn- valid-destination?
-  "Private is the absence of a Group id. A present id is always a nonblank
-   stable Group id, never a display name."
-  [{:keys [group-id]}]
-  (or (nil? group-id)
-      (and (string? group-id) (not (str/blank? group-id)))))
+  "Private is the absence of a Space id. A present id is always a nonblank
+   stable Space id, never a display name."
+  [{:keys [space-id]}]
+  (or (nil? space-id)
+      (and (string? space-id) (not (str/blank? space-id)))))
 
 (defn valid? [{:keys [id occurred-at source content locale local destination] :as capture}]
   (and (string? id)
@@ -77,7 +105,7 @@
                  :locale (or locale "und")
                  :tags (vec (or tags []))
                  :metadata (or metadata {})
-                 :destination (or destination {:group-id nil})
+                 :destination (or destination {:space-id nil})
                  :local local}]
     (assert-valid! request)))
 
@@ -99,7 +127,7 @@
      (assoc options :content {:type :text :text text :transcript text :audio nil})
      {:content-state :ready
       :submitted {:text text
-                  :group-id (get-in options [:destination :group-id])
+                  :space-id (get-in options [:destination :space-id])
                   :at-ms 0}
       :delivery {:state :queued
                  :retry-count 0
@@ -131,7 +159,7 @@
   (let [value (some-> value str str/trim)]
     (when (seq value) value)))
 
-(defn destination-group-id [request] (get-in request [:destination :group-id]))
+(defn destination-space-id [request] (get-in request [:destination :space-id]))
 (defn submitted [request] (get-in request [:local :submitted]))
 
 (defn unsent?
@@ -234,21 +262,21 @@
     (assoc request :content (assoc content :text text :transcript text))))
 
 (defn set-destination
-  "Private is a nil Group id; selecting a Group again is how the User clears it.
+  "Private is a nil Space id; selecting a Space again is how the User clears it.
    Allowed while reviewing and while correcting a failed delivery."
-  [request group-id]
+  [request space-id]
   (when-not (contains? #{:not-ready :blocked-auth :rejected} (delivery-state request))
     (throw (ex-info "This capture's destination cannot change"
                     {:capture-id (:id request) :state (delivery-state request)})))
   (assoc request :destination
-         {:group-id (not-empty (str/trim (str (or group-id ""))))}))
+         {:space-id (not-empty (str/trim (str (or space-id ""))))}))
 
 (defn submit
   "Snapshot the reviewed text and destination, then queue for delivery.
 
    The snapshot is the submitted payload identity: automatic retries reuse it
    unchanged, so the same capture id and meaning reach Smriti as one Entry."
-  [request text group-id now-ms]
+  [request text space-id now-ms]
   (when-not (unsent? request)
     (throw (ex-info "Only an unsent capture can be sent"
                     {:capture-id (:id request) :state (delivery-state request)})))
@@ -258,11 +286,11 @@
                       {:capture-id (:id request)})))
     (let [request (-> request
                       (edit-transcript text)
-                      (set-destination group-id))
-          group-id (destination-group-id request)]
+                      (set-destination space-id))
+          space-id (destination-space-id request)]
       (-> request
           (assoc-in [:local :submitted]
-                    {:text text :group-id group-id :at-ms (or now-ms 0)})
+                    {:text text :space-id space-id :at-ms (or now-ms 0)})
           (transition-delivery :queued {:retry-count 0
                                         :next-at-ms (or now-ms 0)
                                         :lease nil
@@ -273,14 +301,14 @@
   "Correct a failed message's destination and queue it again under the same
    capture id. The server accepts the correction only if no Entry was created;
    otherwise it answers with a conflict."
-  [request group-id now-ms]
+  [request space-id now-ms]
   (when-not (retryable? request)
     (throw (ex-info "This capture cannot be reassigned"
                     {:capture-id (:id request) :state (delivery-state request)})))
-  (let [request (set-destination request group-id)
-        group-id (destination-group-id request)]
+  (let [request (set-destination request space-id)
+        space-id (destination-space-id request)]
     (-> request
-        (assoc-in [:local :submitted :group-id] group-id)
+        (assoc-in [:local :submitted :space-id] space-id)
         (transition-delivery :queued {:retry-count 0
                                       :next-at-ms (or now-ms 0)
                                       :lease nil
@@ -328,7 +356,7 @@
       :destination (:destination request)}
      {:content-state :ready
       :submitted {:text text
-                  :group-id (destination-group-id request)
+                  :space-id (destination-space-id request)
                   :at-ms (or now-ms 0)}
       :delivery {:state :queued
                  :retry-count 0

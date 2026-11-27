@@ -18,10 +18,10 @@
              :transcript "Buy 20kg potatoes tomorrow."
              :audio nil}})
 
-(defn- reviewed-and-sent [group-id text]
+(defn- reviewed-and-sent [space-id text]
   (-> (capture/new-recording base-options)
       (capture/finalize-recording {:transcript "recognizer draft"})
-      (capture/submit text group-id 1000)))
+      (capture/submit text space-id 1000)))
 
 (deftest maps-a-capture-to-a-journal-create-entry-command
   (is (= {"command/name" "journal/create-entry"
@@ -50,22 +50,22 @@
                                       :audio {:asset-id "local"}})))))
 
 (deftest send-uses-the-reviewed-text-and-the-capture-idempotency-key
-  (let [sent (reviewed-and-sent "group-a" "  Corrected text  ")
+  (let [sent (reviewed-and-sent "space-a" "  Corrected text  ")
         payload (command/capture->command sent)]
     (testing "the command carries the reviewed text, not the recognizer draft"
       (is (= "Corrected text" (get payload "text"))))
     (testing "the Shruti capture id is the only idempotency key"
       (is (= (:id sent) (get payload "client-request-id"))))
-    (testing "the stable Group id, not its display name, is submitted"
-      (is (= "group-a" (get payload "group-id")))
-      (is (not (contains? payload "group-name"))))))
+    (testing "the stable Space id, not its display name, is submitted"
+      (is (= "space-a" (get payload "space-id")))
+      (is (not (contains? payload "space-name"))))))
 
 (deftest a-sent-capture-can-be-reassigned-without-changing-its-identity
-  (let [sent (reviewed-and-sent "group-a" "Keep me")
+  (let [sent (reviewed-and-sent "space-a" "Keep me")
         failed (capture/reject sent {:message "Not a member"})
-        moved (capture/reassign failed "group-b" 2000)
+        moved (capture/reassign failed "space-b" 2000)
         payload (command/capture->command moved)]
-    (is (= "group-b" (get payload "group-id")))
+    (is (= "space-b" (get payload "space-id")))
     (is (= "Keep me" (get payload "text")))
     (is (= (:id sent) (get payload "client-request-id")))
     (testing "retrying the original payload also keeps the same key"
@@ -73,82 +73,82 @@
              (get (command/capture->command (capture/retry failed 0))
                   "client-request-id"))))))
 
-(deftest private-omits-the-group-id
+(deftest private-omits-the-space-id
   (let [sent (reviewed-and-sent nil "A private thought")]
-    (is (not (contains? (command/capture->command sent) "group-id")))
-    (testing "a deliberately Private reassignment also omits the Group"
-      (let [failed (capture/reject (reviewed-and-sent "group-a" "Moved")
+    (is (not (contains? (command/capture->command sent) "space-id")))
+    (testing "a deliberately Private reassignment also omits the Space"
+      (let [failed (capture/reject (reviewed-and-sent "space-a" "Moved")
                                    {:message "Not a member"})]
         (is (not (contains? (command/capture->command
                              (capture/reassign failed nil 0))
-                            "group-id")))))))
+                            "space-id")))))))
 
 (deftest a-new-entry-after-conflict-gets-a-fresh-idempotency-key
-  (let [sent (reviewed-and-sent "group-a" "Repeat me")
+  (let [sent (reviewed-and-sent "space-a" "Repeat me")
         conflicted (capture/conflict sent {:code "capture-conflict"
                                            :accepted true})
         fresh (capture/new-entry conflicted "2026-07-28T08:00:00.000Z" 3000)
         original-payload (command/capture->command conflicted)
         fresh-payload (command/capture->command fresh)]
-    (is (= "group-a" (get fresh-payload "group-id")))
+    (is (= "space-a" (get fresh-payload "space-id")))
     (is (= "Repeat me" (get fresh-payload "text")))
     (is (not= (get original-payload "client-request-id")
               (get fresh-payload "client-request-id")))
     (is (= (:id fresh) (get fresh-payload "client-request-id")))
     (is (= "2026-07-28T08:00:00.000Z" (get fresh-payload "created-at")))))
 
-(deftest group-discovery-keeps-server-order-and-never-pads-the-picks
-  (let [payload {:groups [{:id "g1" :name "Family"}
+(deftest space-discovery-keeps-server-order-and-never-pads-the-picks
+  (let [payload {:spaces [{:id "g1" :name "Family"}
                           {:id "g2" :name "Friends"}
                           {:id "g3" :name "Work"}
                           {:id "g4" :name "Book club"}]
                  :quickPicks [{:id "g3" :name "Work" :position 1}
                               {:id "g1" :name "Family" :position 2}]
                  :quickPicksConfigured true}
-        result (command/groups-payload->discovery payload {})]
+        result (command/spaces-payload->discovery payload {})]
     (testing "the server's explicit order and shorter length are preserved"
       (is (= ["g3" "g1"] (:quick-picks result)))
       (is (true? (:quick-picks-configured? result))))
-    (testing "every available Group remains selectable outside the picks"
-      (is (= ["g1" "g2" "g3" "g4"] (mapv :id (:groups result))))
-      (is (= "Book club" (:name (last (:groups result))))))
+    (testing "every available Space remains selectable outside the picks"
+      (is (= ["g1" "g2" "g3" "g4"] (mapv :id (:spaces result))))
+      (is (= "Book club" (:name (last (:spaces result))))))
     (testing "a fresh payload is not stale and needs no reauthentication"
       (is (false? (:stale? result)))
       (is (false? (:auth-required? result))))))
 
-(deftest group-discovery-respects-an-explicitly-empty-pick-list
-  (let [payload {:groups [{:id "g1" :name "Family"}
+(deftest space-discovery-respects-an-explicitly-empty-pick-list
+  (let [payload {:spaces [{:id "g1" :name "Family"}
                           {:id "g2" :name "Friends"}]
                  :quickPicks []
                  :quickPicksConfigured true}
-        result (command/groups-payload->discovery payload {})]
+        result (command/spaces-payload->discovery payload {})]
     (is (= [] (:quick-picks result)))
     (is (true? (:quick-picks-configured? result)))
     (testing "no local fallback invents destinations the User did not pin"
-      (is (= ["g1" "g2"] (mapv :id (:groups result)))))))
+      (is (= ["g1" "g2"] (mapv :id (:spaces result)))))))
 
-(deftest group-discovery-keeps-the-server-fallback-when-unconfigured
-  (let [payload {:groups [{:id "g1" :name "Family"}
+(deftest space-discovery-keeps-the-server-fallback-when-unconfigured
+  (let [payload {:spaces [{:id "g1" :name "Family"}
                           {:id "g2" :name "Friends"}]
                  :quickPicks [{:id "g1" :name "Family" :position 1}]
                  :quickPicksConfigured false}
-        result (command/groups-payload->discovery payload {})]
+        result (command/spaces-payload->discovery payload {})]
     (is (= ["g1"] (:quick-picks result)))
     (is (false? (:quick-picks-configured? result)))))
 
-(deftest group-discovery-never-points-at-a-group-outside-the-payload
-  (let [payload {:groups [{:id "g1" :name "Family"}]
+(deftest space-discovery-never-points-at-a-space-outside-the-payload
+  (let [payload {:spaces [{:id "g1" :name "Family"}]
                  :quickPicks [{:id "g1" :name "Family" :position 1}
-                              {:id "gone" :name "Old Group" :position 2}]
+                              {:id "gone" :name "Old Space" :position 2}]
                  :quickPicksConfigured true}
-        result (command/groups-payload->discovery payload {:cached? true})]
+        result (command/spaces-payload->discovery payload {:cached? true})]
     (testing "losing membership removes the pill rather than replacing it"
       (is (= ["g1"] (:quick-picks result))))
     (testing "cached data is labeled stale"
       (is (true? (:stale? result))))))
 
-(deftest group-discovery-limits-picks-to-three-and-drops-malformed-entries
-  (let [payload {:groups (mapv (fn [n] {:id (str "g" n) :name (str "Group " n)})
+(deftest space-discovery-limits-picks-to-three-and-drops-malformed-entries
+  (let [payload {:spaces (mapv (fn [n] {:id (str "g" n) :name (str "Space " n)})
                                (range 1 6))
                  :quickPicks [{:id "g1" :position 1}
                               {:id "g2" :position 2}
@@ -157,37 +157,37 @@
                               {:name "No id" :position 5}
                               {:id "" :position 6}]
                  :quickPicksConfigured true}
-        result (command/groups-payload->discovery payload {})]
+        result (command/spaces-payload->discovery payload {})]
     (is (= ["g1" "g2" "g3"] (:quick-picks result)))
-    (is (= 5 (count (:groups result))))))
+    (is (= 5 (count (:spaces result))))))
 
 (defn- discovery-transport [result]
-  (reify transport/GroupDiscovery
-    (fetch-groups! [_ path]
-      (is (= "/api/groups" path))
+  (reify transport/SpaceDiscovery
+    (fetch-spaces! [_ path]
+      (is (= "/api/spaces" path))
       (js/Promise.resolve result))))
 
 (deftest discovery-labels-an-offline-cache-as-stale
   (async done
          (let [system {:delivery-configuration
                        (discovery-transport
-                        {:body {:groups [{:id "g1" :name "Family"}]
+                        {:body {:spaces [{:id "g1" :name "Family"}]
                                 :quickPicks [{:id "g1" :name "Family" :position 1}]
                                 :quickPicksConfigured true}
                          :cached? true
                          :auth-required? false})}]
-           (-> (command/discover-groups! system)
+           (-> (command/discover-spaces! system)
                (.then
                 (fn [result]
                   (is (= ["g1"] (:quick-picks result)))
-                  (is (= "Family" (:name (first (:groups result)))))
+                  (is (= "Family" (:name (first (:spaces result)))))
                   (is (true? (:stale? result)))
                   (done)))
                (.catch (fn [error]
                          (is false (str error))
                          (done)))))))
 
-(deftest discovery-without-a-group-list-fails-instead-of-inventing-destinations
+(deftest discovery-without-a-space-list-fails-instead-of-inventing-destinations
   (async done
          (let [system {:delivery-configuration
                        (discovery-transport
@@ -195,13 +195,13 @@
                          :cached? false
                          :auth-required? true
                          :error {:message "Unauthorized"}})}]
-           (-> (command/discover-groups! system)
+           (-> (command/discover-spaces! system)
                (.then (fn [_]
-                        (is false "an error body must not become an empty Group list")
+                        (is false "an error body must not become an empty Space list")
                         (done)))
                (.catch (fn [error]
                          (is (= "Unauthorized" (.-message error)))
-                         (is (= :groups-unavailable (:code (ex-data error))))
+                         (is (= :spaces-unavailable (:code (ex-data error))))
                          (done)))))))
 
 (deftest appends-the-fixed-command-path-to-an-entered-host
@@ -221,18 +221,18 @@
     (is (= "" (command/endpoint-url "")))
     (is (= "" (command/endpoint-url nil)))))
 
-(deftest group-discovery-targets-the-same-authenticated-origin
-  (is (= "/api/groups" command/groups-path))
-  (testing "the groups route replaces the command path on the configured host"
-    (is (= "https://smriti.example.com/api/groups"
-           (command/groups-endpoint-url "https://smriti.example.com/api/command")))
-    (is (= "https://smriti.example.com/api/groups"
-           (command/groups-endpoint-url "https://smriti.example.com")))
-    (is (= "http://10.0.2.2:8080/api/groups"
-           (command/groups-endpoint-url "http://10.0.2.2:8080/"))))
-  (testing "group discovery never visits a different host"
-    (is (= "https://smriti.example.com:8443/api/groups"
-           (command/groups-endpoint-url "https://smriti.example.com:8443")))))
+(deftest space-discovery-targets-the-same-authenticated-origin
+  (is (= "/api/spaces" command/spaces-path))
+  (testing "the spaces route replaces the command path on the configured host"
+    (is (= "https://smriti.example.com/api/spaces"
+           (command/spaces-endpoint-url "https://smriti.example.com/api/command")))
+    (is (= "https://smriti.example.com/api/spaces"
+           (command/spaces-endpoint-url "https://smriti.example.com")))
+    (is (= "http://10.0.2.2:8080/api/spaces"
+           (command/spaces-endpoint-url "http://10.0.2.2:8080/"))))
+  (testing "space discovery never visits a different host"
+    (is (= "https://smriti.example.com:8443/api/spaces"
+           (command/spaces-endpoint-url "https://smriti.example.com:8443")))))
 
 (deftest shows-the-host-without-the-fixed-path
   (is (= "https://smriti.example.com"

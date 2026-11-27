@@ -9,6 +9,13 @@
   production keep separate Smriti hosts and API keys. Debug builds also permit
   plain HTTP for a local Smriti server; release builds stay HTTPS-only.
 
+### Changed
+
+- Smriti's shared Groups are now Spaces: Shruti reads `GET /api/spaces` and
+  the `spaces` response, and sends `space-id` for the selected destination.
+  Captures queued under the previous schema are migrated on read, so pending
+  messages keep their destination.
+
 ## [0.4.0] - 2026-11-26
 
 ### Added

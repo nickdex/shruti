@@ -3,7 +3,7 @@
 Shruti uses one configured Smriti connection for two authenticated operations:
 
 1. `POST /api/command` submits a reviewed capture as a journal command.
-2. `GET /api/groups` lists the User's current Groups and ordered quick picks
+2. `GET /api/spaces` lists the User's current Spaces and ordered quick picks
    for the destination pills.
 
 Both use HTTPS with a Bearer API key. The generic transport accepts a
@@ -17,7 +17,7 @@ fields.
   "command/name": "journal/create-entry",
   "text": "Remember that we need 20kg potatoes tomorrow.",
   "created-at": "2026-07-27T12:30:00.000Z",
-  "group-id": "6f1d0a2e-7c4b-4a8e-9f60-2d3c1b0a9e11",
+  "space-id": "6f1d0a2e-7c4b-4a8e-9f60-2d3c1b0a9e11",
   "client-request-id": "a7e9f2c4-1b2d-4e6f-8a90-123456789abc-1750000000000",
   "tags": ["shruti", "todo"]
 }
@@ -31,8 +31,8 @@ fields.
 - `created-at` is the original occurred-at instant when available. Smriti
   derives its Day in its own zone. If no capture time is available the
   command uses its normal current-time default.
-- `group-id` is the destination Group's stable id and is omitted for Private.
-  One Entry has at most one Group. At Send (press or auto-send), the selection
+- `space-id` is the destination Space's stable id and is omitted for Private.
+  One Entry has at most one Space. At Send (press or auto-send), the selection
   is snapshotted with the text, so changing the session's active destination
   cannot redirect an already submitted message.
 - `client-request-id` is Shruti's capture id. It is the idempotency key and
@@ -44,34 +44,34 @@ Smriti validates and authorizes commands as the API key's User. The key is
 not restricted to a command allowlist: protect it as a full User credential.
 Other callers can use the same transport to send other command payloads.
 
-## Group discovery
+## Space discovery
 
 ```json
 {
-  "groups": [{"id": "uuid", "name": "Family"}],
+  "spaces": [{"id": "uuid", "name": "Family"}],
   "quickPicks": [{"id": "uuid", "name": "Family", "position": 1}],
   "quickPicksConfigured": true
 }
 ```
 
-- `groups` lists every Group the key's User currently participates in,
+- `spaces` lists every Space the key's User currently participates in,
   sorted by name then id. It is the full choice set, so a User can pick a
-  Group outside the pills.
+  Space outside the pills.
 - `quickPicks` is the ordered destination list, at most three, already
   filtered to current membership. Order is significant. An empty list is a
   real answer (explicitly no picks), and Shruti never pads or replaces it
   locally.
 - `quickPicksConfigured` distinguishes that explicit list from Smriti's own
   never-configured fallback, which derives up to three alphabetical current
-  Groups. Either way, Shruti displays exactly the list it receives.
-- Stable Group ids are the only destination identity; a rename changes only
+  Spaces. Either way, Shruti displays exactly the list it receives.
+- Stable Space ids are the only destination identity; a rename changes only
   the display name.
 
 Shruti caches the last successful payload on the device so the pills work
 offline. A cached payload is always surfaced as stale (`:stale? true`) and
 never authorizes a server write: Smriti rechecks membership during delivery,
-and a rejected Group delivery stays visible for reassignment or Private plus
-retry. There is no silent fallback to a different Group or to Private.
+and a rejected Space delivery stays visible for reassignment or Private plus
+retry. There is no silent fallback to a different Space or to Private.
 Without a cached payload, discovery fails visibly instead of inventing a
 destination list.
 
@@ -117,14 +117,14 @@ with Entry creation, under the authenticated User:
 
 On Android, the API key is entered in the setup screen and stored encrypted
 with an AES-GCM key in Android Keystore. The native transport retains the key
-and performs both command delivery and Group discovery itself; it never
+and performs both command delivery and Space discovery itself; it never
 returns the key to JavaScript storage, logs, URLs, or APK assets. Discovery
 is restricted to an absolute path on the configured endpoint's origin, and
-redirects are refused, so the key cannot be sent elsewhere. The offline Group
-cache is scoped to a digest of the current credential and holds only Group
+redirects are refused, so the key cannot be sent elsewhere. The offline Space
+cache is scoped to a digest of the current credential and holds only Space
 ids and names; it is cleared when the connection is reconfigured or cleared.
 
 Existing Pebble prototype connections are cleared and must be configured
 again. The browser shell is a local-development fallback: it cannot securely
-configure this cross-origin connection, so Group selection is unavailable
+configure this cross-origin connection, so Space selection is unavailable
 there and command setup stays in the Android app.

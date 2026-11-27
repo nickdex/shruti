@@ -1,5 +1,6 @@
 (ns shruti.infra.browser-store
-  (:require [shruti.application.ports :as ports]))
+  (:require [shruti.application.ports :as ports]
+            [shruti.domain.capture :as capture]))
 
 (def ^:private database-name "shruti-browser-dev")
 (def ^:private database-version 1)
@@ -65,7 +66,8 @@
 
 (defn- decode-request [value]
   (when value
-    (let [request (js->clj value :keywordize-keys true)]
+    (let [request (-> (js->clj value :keywordize-keys true)
+                      (capture/migrate-capture))]
       (-> request
           (update-in [:source :kind] keyword)
           (update-in [:source :entrypoint] keyword)

@@ -15,10 +15,10 @@
        (capture/finalize-recording {:transcript transcript}))))
 
 (defn- submitted
-  ([text group-id] (submitted base-options text group-id))
-  ([options text group-id]
+  ([text space-id] (submitted base-options text space-id))
+  ([options text space-id]
    (-> (reviewed options text)
-       (capture/submit text group-id 1000))))
+       (capture/submit text space-id 1000))))
 
 (deftest a-finalized-recording-waits-for-an-explicit-send
   (let [recording (capture/new-recording base-options)
@@ -56,11 +56,11 @@
 
 (deftest send-snapshots-the-reviewed-text-and-destination
   (let [sealed (reviewed "  original  ")
-        sent (capture/submit sealed "  Final text  " "group-a" 1000)]
-    (is (= {:text "Final text" :group-id "group-a" :at-ms 1000}
+        sent (capture/submit sealed "  Final text  " "space-a" 1000)]
+    (is (= {:text "Final text" :space-id "space-a" :at-ms 1000}
            (capture/submitted sent)))
     (is (= "Final text" (get-in sent [:content :text])))
-    (is (= "group-a" (capture/destination-group-id sent)))
+    (is (= "space-a" (capture/destination-space-id sent)))
     (is (= :queued (capture/delivery-state sent)))
     (is (capture/pending? sent))
     (is (not (capture/unsent? sent)))
@@ -71,31 +71,31 @@
       (is (true? (capture/can-start-recording? [sent]))))))
 
 (deftest a-later-selection-cannot-redirect-a-sent-message
-  (let [sent (submitted "Keep me" "group-a")]
+  (let [sent (submitted "Keep me" "space-a")]
     (testing "the destination chosen at Send is frozen into the message"
-      (is (= "group-a" (get-in (capture/submitted sent) [:group-id])))
-      (is (thrown? js/Error (capture/set-destination sent "group-b")))
+      (is (= "space-a" (get-in (capture/submitted sent) [:space-id])))
+      (is (thrown? js/Error (capture/set-destination sent "space-b")))
       (is (thrown? js/Error (capture/edit-transcript sent "Rewrite")))
-      (is (thrown? js/Error (capture/submit sent "Rewrite" "group-b" 2000))))
+      (is (thrown? js/Error (capture/submit sent "Rewrite" "space-b" 2000))))
     (testing "a second Send cannot overwrite the payload already submitted"
-      (is (= {:text "Keep me" :group-id "group-a" :at-ms 1000}
+      (is (= {:text "Keep me" :space-id "space-a" :at-ms 1000}
              (capture/submitted sent))))))
 
-(deftest private-is-the-absence-of-a-group-id
+(deftest private-is-the-absence-of-a-space-id
   (let [sealed (reviewed "A private thought")]
     (testing "nil and blank selections both mean Private"
-      (is (nil? (capture/destination-group-id
+      (is (nil? (capture/destination-space-id
                  (capture/submit sealed "A private thought" nil 0))))
-      (is (nil? (capture/destination-group-id
+      (is (nil? (capture/destination-space-id
                  (capture/submit sealed "A private thought" "   " 0))))
       (is (nil? (get-in (capture/submit sealed "A private thought" "" 0)
-                        [:local :submitted :group-id]))))
-    (testing "selecting a Group then tapping it again returns to Private"
-      (is (= "group-a" (capture/destination-group-id
-                        (capture/set-destination sealed "group-a"))))
-      (is (nil? (capture/destination-group-id
+                        [:local :submitted :space-id]))))
+    (testing "selecting a Space then tapping it again returns to Private"
+      (is (= "space-a" (capture/destination-space-id
+                        (capture/set-destination sealed "space-a"))))
+      (is (nil? (capture/destination-space-id
                  (-> sealed
-                     (capture/set-destination "group-a")
+                     (capture/set-destination "space-a")
                      (capture/set-destination nil))))))))
 
 (deftest a-review-needs-text-before-it-can-be-sent
@@ -136,8 +136,8 @@
       (is (empty? (capture/pending-captures [restored]))))))
 
 (deftest automatic-retry-reuses-the-original-payload
-  (let [sent (submitted "Keep me" "group-a")
-        failed (capture/reject sent {:message "Group access changed"})
+  (let [sent (submitted "Keep me" "space-a")
+        failed (capture/reject sent {:message "Space access changed"})
         retried (capture/retry failed 5000)]
     (is (= :rejected (capture/delivery-state failed)))
     (is (capture/needs-attention? failed))
@@ -157,24 +157,24 @@
                (capture/submitted (capture/retry blocked 0))))))))
 
 (deftest reassignment-changes-only-the-destination-under-the-same-capture-id
-  (let [sent (submitted "Keep me" "group-a")
+  (let [sent (submitted "Keep me" "space-a")
         failed (capture/reject sent {:message "Not a member"})]
     (testing "nothing moves until the User explicitly reassigns"
-      (is (= "group-a" (capture/destination-group-id failed))))
-    (let [moved (capture/reassign failed "group-b" 2000)]
-      (is (= "group-b" (capture/destination-group-id moved)))
-      (is (= "group-b" (get-in (capture/submitted moved) [:group-id])))
+      (is (= "space-a" (capture/destination-space-id failed))))
+    (let [moved (capture/reassign failed "space-b" 2000)]
+      (is (= "space-b" (capture/destination-space-id moved)))
+      (is (= "space-b" (get-in (capture/submitted moved) [:space-id])))
       (is (= "Keep me" (get-in (capture/submitted moved) [:text])))
       (is (= (:id sent) (:id moved)))
       (is (= :queued (capture/delivery-state moved)))
       (is (= 2000 (get-in moved [:local :delivery :next-at-ms]))))
     (testing "reassignment can deliberately choose Private"
       (let [private (capture/reassign failed nil 0)]
-        (is (nil? (capture/destination-group-id private)))
-        (is (nil? (get-in private [:local :submitted :group-id])))))))
+        (is (nil? (capture/destination-space-id private)))
+        (is (nil? (get-in private [:local :submitted :space-id])))))))
 
 (deftest a-conflict-is-not-a-retryable-failure
-  (let [sent (submitted "Keep me" "group-a")
+  (let [sent (submitted "Keep me" "space-a")
         conflicted (capture/conflict
                     sent
                     {:message "This capture was already sent."
@@ -186,24 +186,24 @@
     (is (not (capture/retryable? conflicted)))
     (testing "the conflicting text and destination are retained for inspection"
       (is (= (capture/submitted sent) (capture/submitted conflicted)))
-      (is (= "group-a" (capture/destination-group-id conflicted))))
+      (is (= "space-a" (capture/destination-space-id conflicted))))
     (testing "the changed payload is never retried automatically"
       (is (thrown? js/Error (capture/retry conflicted 0)))
-      (is (thrown? js/Error (capture/reassign conflicted "group-b" 0))))
+      (is (thrown? js/Error (capture/reassign conflicted "space-b" 0))))
     (testing "acknowledging tells the User the original was accepted"
       (let [accepted (capture/acknowledge-conflict conflicted {:status 200})]
         (is (capture/sent? accepted))
         (is (= {:status 200} (get-in accepted [:local :delivery :receipt])))))))
 
 (deftest a-conflict-can-become-a-deliberate-new-entry
-  (let [sent (submitted "Keep me" "group-a")
+  (let [sent (submitted "Keep me" "space-a")
         conflicted (capture/conflict sent {:code "capture-conflict"
                                            :accepted true})
         fresh (capture/new-entry conflicted "2026-09-09T00:00:00.000Z" 3000)]
     (is (not= (:id conflicted) (:id fresh)))
     (is (= "Keep me" (get-in fresh [:content :text])))
-    (is (= "group-a" (capture/destination-group-id fresh)))
-    (is (= {:text "Keep me" :group-id "group-a" :at-ms 3000}
+    (is (= "space-a" (capture/destination-space-id fresh)))
+    (is (= {:text "Keep me" :space-id "space-a" :at-ms 3000}
            (capture/submitted fresh)))
     (is (= "2026-09-09T00:00:00.000Z" (:occurred-at fresh)))
     (is (= :queued (capture/delivery-state fresh)))
@@ -217,7 +217,7 @@
         queued (submitted (options "queued" "2026-09-08T10:00:00.000Z")
                           "queued text" nil)
         failed (-> (submitted (options "failed" "2026-09-08T11:00:00.000Z")
-                              "failed text" "group-a")
+                              "failed text" "space-a")
                    (capture/reject {:message "Not a member"}))
         accepted (-> (submitted (options "accepted" "2026-09-08T12:00:00.000Z")
                                 "accepted text" nil)
@@ -225,7 +225,7 @@
                       :leased {:lease {:owner "test" :until-ms 60000}})
                      (capture/accept {:status 200}))
         conflicted (-> (submitted (options "conflicted" "2026-09-08T13:00:00.000Z")
-                                  "conflicted text" "group-b")
+                                  "conflicted text" "space-b")
                        (capture/conflict {:code "capture-conflict"}))
         requests [queued failed accepted conflicted]]
     (testing "pending covers queued, in flight and needs-attention work"
@@ -238,11 +238,11 @@
              (mapv :id (capture/failed-captures requests)))))))
 
 (deftest a-new-capture-starts-private-and-keeps-its-own-identity
-  (let [sent (submitted "First thought" "group-a")
+  (let [sent (submitted "First thought" "space-a")
         next-recording (capture/new-recording base-options)]
     (testing "a session selection is applied at Send, never inherited from storage"
-      (is (nil? (capture/destination-group-id next-recording)))
-      (is (= "group-a" (capture/destination-group-id sent))))
+      (is (nil? (capture/destination-space-id next-recording)))
+      (is (= "space-a" (capture/destination-space-id sent))))
     (testing "two captures of the same text are different captures"
       (let [first (submitted "Same words" nil)
             second (submitted (assoc base-options :id "second-capture")
@@ -268,3 +268,23 @@
     (is (thrown? js/Error (capture/edit-transcript request "changed")))
     (is (thrown? js/Error (capture/submit request "changed" nil 0)))
     (is (thrown? js/Error (capture/retry request 0)))))
+
+(deftest a-group-era-capture-is-migrated-to-space-scope-on-read
+  (let [sent (submitted "Keep me" "space-a")
+        legacy (-> sent
+                   (assoc :schema-version 1)
+                   (update :destination
+                           #(-> % (dissoc :space-id) (assoc :group-id "space-a")))
+                   (update-in [:local :submitted]
+                              #(-> % (dissoc :space-id) (assoc :group-id "space-a"))))
+        migrated (capture/migrate-capture legacy)]
+    (testing "the persisted destination moves to the current scope field"
+      (is (= 2 (:schema-version migrated)))
+      (is (= "space-a" (capture/destination-space-id migrated)))
+      (is (= "space-a" (get-in migrated [:local :submitted :space-id])))
+      (is (not (contains? (:destination migrated) :group-id)))
+      (is (not (contains? (get-in migrated [:local :submitted]) :group-id))))
+    (testing "the migrated capture is a valid current request"
+      (is (capture/valid? migrated)))
+    (testing "a current capture passes through unchanged"
+      (is (= sent (capture/migrate-capture sent))))))

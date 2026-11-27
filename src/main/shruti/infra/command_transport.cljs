@@ -8,8 +8,8 @@
    transport.
 
    The same native bridge also performs authenticated reads for callers
-   that must not see the bearer token, such as Smriti's Group discovery
-   route. `fetch-groups!` returns the endpoint's parsed body plus whether
+   that must not see the bearer token, such as Smriti's Space discovery
+   route. `fetch-spaces!` returns the endpoint's parsed body plus whether
    the native cache served it; it never interprets the body's fields."
   (:require [goog.object :as gobj]
             [clojure.string :as str]
@@ -71,14 +71,14 @@
   "POSTs one arbitrary JSON object to the configured endpoint."
   (send-json! [transport payload capture-id request-auth]))
 
-(defprotocol GroupDiscovery
+(defprotocol SpaceDiscovery
   "Reads a same-origin JSON resource with the transport's own credentials.
 
-   `path` is an absolute path (for example `/api/groups`) on the configured
+   `path` is an absolute path (for example `/api/spaces`) on the configured
    endpoint's origin. The native bridge refuses a different host, so a
    caller can never redirect the bearer token. The resolved map stays
    backend-neutral; the command adapter owns the body's field names."
-  (fetch-groups! [transport path]))
+  (fetch-spaces! [transport path]))
 
 (defn- delivery-headers [request-auth]
   (merge {"Accept" "application/json"
@@ -151,7 +151,7 @@
   {:configured? (true? (gobj/get result "configured"))
    :webhook-url (or (gobj/get result "webhookUrl") "")})
 
-(defn- native-groups-result [response]
+(defn- native-spaces-result [response]
   (let [status (gobj/get response "status")
         error-message (some-> (gobj/get response "error") str not-empty)]
     {:ok? (true? (gobj/get response "ok"))
@@ -180,14 +180,14 @@
                                   {"Retry-After" (native-retry-after response)}
                                   (native-response-body response))))
         (.catch native-error-result)))
-  GroupDiscovery
-  (fetch-groups! [_ path]
-    (-> (native-call native-plugin "fetchGroups" (clj->js {"path" path}))
-        (.then native-groups-result)
+  SpaceDiscovery
+  (fetch-spaces! [_ path]
+    (-> (native-call native-plugin "fetchSpaces" (clj->js {"path" path}))
+        (.then native-spaces-result)
         (.catch
          (fn [error]
            (throw (ex-info (or (.-message error)
-                               "Unable to read Groups from Smriti.")
+                               "Unable to read Spaces from Smriti.")
                            {:code (gobj/get error "code")}))))))
   ports/CaptureTransport
   (deliver! [this request _media request-auth]
@@ -208,10 +208,10 @@
   JsonDelivery
   (send-json! [_ payload _capture-id request-auth]
     (browser-deliver! webhook-url payload request-auth))
-  GroupDiscovery
-  (fetch-groups! [_ _]
+  SpaceDiscovery
+  (fetch-spaces! [_ _]
     (js/Promise.reject
-     (js/Error. "Group selection is available in the Android app.")))
+     (js/Error. "Space selection is available in the Android app.")))
   ports/CaptureTransport
   (deliver! [this request _media request-auth]
     (deliver-capture! this payload-fn request request-auth))

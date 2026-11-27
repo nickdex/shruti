@@ -43,38 +43,38 @@
 (defn- find-capture [model capture-id]
   (first (filter #(= capture-id (:id %)) (:captures model))))
 
-(defn- groups-by-id [model]
-  (into {} (map (juxt :id identity) (:groups model))))
+(defn- spaces-by-id [model]
+  (into {} (map (juxt :id identity) (:spaces model))))
 
-(defn- group-name [model group-id]
-  (or (:name (get (groups-by-id model) group-id)) "Group"))
+(defn- space-name [model space-id]
+  (or (:name (get (spaces-by-id model) space-id)) "Space"))
 
-(defn- destination-label [model group-id]
-  (if group-id (group-name model group-id) "Private"))
+(defn- destination-label [model space-id]
+  (if space-id (space-name model space-id) "Private"))
 
-(defn- pill-group-ids
+(defn- pill-space-ids
   "Server order and length win. Only an unconfigured payload falls back to the
-   first three alphabetical Groups, which is what a server-side fallback also
+   first three alphabetical Spaces, which is what a server-side fallback also
    produces."
   [model]
   (if (and (empty? (:quick-picks model))
-           (not (:groups-configured? model)))
-    (->> (:groups model)
+           (not (:spaces-configured? model)))
+    (->> (:spaces model)
          (sort-by (juxt :name :id))
          (take 3)
          (mapv :id))
     (:quick-picks model)))
 
-(defn- select-destination! [!model group-id]
+(defn- select-destination! [!model space-id]
   ;; Any destination interaction cancels auto-send: changing the audience
   ;; must never race an automatic submission.
   (auto-send/cancel! !model)
-  (swap! !model assoc :destination-group-id group-id))
+  (swap! !model assoc :destination-space-id space-id))
 
-(defn- toggle-destination! [!model group-id]
+(defn- toggle-destination! [!model space-id]
   (auto-send/cancel! !model)
-  (swap! !model update :destination-group-id
-         (fn [current] (when-not (= current group-id) group-id))))
+  (swap! !model update :destination-space-id
+         (fn [current] (when-not (= current space-id) space-id))))
 
 ;; ---------------------------------------------------------------------------
 ;; Local capture state
@@ -119,23 +119,23 @@
                 (swap! !model assoc :message (error-message error))
                 nil))))
 
-(defn- load-groups!
+(defn- load-spaces!
   "Cached quick picks keep the pills usable offline. Failure leaves whatever
    the last successful discovery showed, so a transient outage never invents a
    destination."
   [system !model]
-  (-> (smriti-command/discover-groups! system)
+  (-> (smriti-command/discover-spaces! system)
       (.then
        (fn [result]
          (swap! !model assoc
-                :groups (vec (:groups result))
+                :spaces (vec (:spaces result))
                 :quick-picks (vec (:quick-picks result))
-                :groups-configured? (boolean (:quick-picks-configured? result))
-                :groups-stale? (boolean (:stale? result))
-                :groups-auth-required? (boolean (:auth-required? result))
-                :groups-error nil)))
+                :spaces-configured? (boolean (:quick-picks-configured? result))
+                :spaces-stale? (boolean (:stale? result))
+                :spaces-auth-required? (boolean (:auth-required? result))
+                :spaces-error nil)))
       (.catch (fn [error]
-                (swap! !model assoc :groups-error (error-message error))))))
+                (swap! !model assoc :spaces-error (error-message error))))))
 
 (defn- apply-delivery-status! [system !model {:keys [configured? webhook-url]}]
   (let [configured? (true? configured?)
@@ -169,10 +169,10 @@
                         :delivery-state :needs-setup
                         :screen :home
                         :message "Smriti rejected the saved key. Reconnect, then retry pending messages."))
-               ;; A Group rejection may mean membership changed; refresh the
+               ;; A Space rejection may mean membership changed; refresh the
                ;; cached picks without touching the pending message itself.
                (when (some capture/needs-attention? captures)
-                 (load-groups! system !model))
+                 (load-spaces! system !model))
                captures))
             (.catch (fn [_] nil))
             (.then (fn [_]
@@ -184,7 +184,7 @@
       (.then
        (fn [status]
          (when (apply-delivery-status! system !model status)
-           (load-groups! system !model)
+           (load-spaces! system !model)
            (sync-now! system !model))))
       (.catch
        (fn [error]
@@ -214,7 +214,7 @@
                (swap! !model dissoc :bearer-token)
                (when (apply-delivery-status! system !model status)
                  (swap! !model assoc :screen :home)
-                 (load-groups! system !model)
+                 (load-spaces! system !model)
                  (sync-now! system !model))))
             (.catch
              (fn [error]
@@ -347,7 +347,7 @@
          (js/setTimeout (fn [] (persist-review-text! system !model)) 300)))
 
 (defn- send-review! [system !model]
-  (let [{:keys [review-id draft-text destination-group-id sending?]} @!model
+  (let [{:keys [review-id draft-text destination-space-id sending?]} @!model
         review (find-capture @!model review-id)]
     (cond
       sending? nil
@@ -360,7 +360,7 @@
 
       :else
       (let [queued (try
-                     (capture/submit review draft-text destination-group-id (sync/now-ms))
+                     (capture/submit review draft-text destination-space-id (sync/now-ms))
                      (catch :default _ nil))]
         (if (nil? queued)
           (swap! !model assoc :message "This recording cannot be sent as it stands.")
@@ -422,14 +422,14 @@
                       (refresh-captures! system !model)))))
       (swap! !model assoc :review-id nil :draft-text ""))))
 
-(defn- retry-pending! [system !model request group-id !busy]
+(defn- retry-pending! [system !model request space-id !busy]
   (reset! !busy true)
   (let [request (or (find-capture @!model (:id request)) request)
-        current (capture/destination-group-id request)
+        current (capture/destination-space-id request)
         queued (try
-                 (if (= group-id current)
+                 (if (= space-id current)
                    (capture/retry request (sync/now-ms))
-                   (capture/reassign request group-id (sync/now-ms)))
+                   (capture/reassign request space-id (sync/now-ms)))
                  (catch :default error ::error))]
     (if (= ::error queued)
       (do
@@ -506,22 +506,22 @@
 
 (defn- destination-choices [model selected-id on-select]
   [:div.pill-row {:role "group" :aria-label "Send to"}
-   (let [picks (pill-group-ids model)
+   (let [picks (pill-space-ids model)
          picks (if (and selected-id (not (some #(= selected-id %) picks)))
                  (conj (vec picks) selected-id)
                  picks)]
      [destination-pill "Private" (nil? selected-id) #(on-select nil) :private]
-     (for [group-id picks]
-       ^{:key group-id}
-       [destination-pill (group-name model group-id)
-        (= group-id selected-id)
-        #(on-select group-id)
-        :group]))])
+     (for [space-id picks]
+       ^{:key space-id}
+       [destination-pill (space-name model space-id)
+        (= space-id selected-id)
+        #(on-select space-id)
+        :space]))])
 
 (defn- destination-options [model current-id]
-  (let [groups (sort-by (juxt :name :id) (:groups model))]
-    (cond-> groups
-      (and current-id (not (some #(= current-id (:id %)) groups)))
+  (let [spaces (sort-by (juxt :name :id) (:spaces model))]
+    (cond-> spaces
+      (and current-id (not (some #(= current-id (:id %)) spaces)))
       (into [{:id current-id :name (destination-label model current-id)}]))))
 
 (defn- pending-destination-select [model current-id on-change]
@@ -531,56 +531,56 @@
       :aria-label "Send to"
       :on-change #(on-change (not-empty (.. % -target -value)))}
      [:option {:value ""} "Private"]
-     (for [group options]
-       ^{:key (:id group)}
-       [:option {:value (:id group)} (:name group)])]))
+     (for [space options]
+       ^{:key (:id space)}
+       [:option {:value (:id space)} (:name space)])]))
 
 
-(defn- all-groups-panel [model selected-id on-select]
-  (when (:show-all-groups? model)
-    [:div.group-list
-     (for [group (sort-by (juxt :name :id) (:groups model))]
-       ^{:key (:id group)}
-       [:button.group-option
+(defn- all-spaces-panel [model selected-id on-select]
+  (when (:show-all-spaces? model)
+    [:div.space-list
+     (for [space (sort-by (juxt :name :id) (:spaces model))]
+       ^{:key (:id space)}
+       [:button.space-option
         {:type "button"
-         :class (when (= (:id group) selected-id) "selected")
-         :aria-pressed (str (= (:id group) selected-id))
-         :on-click #(on-select (:id group))}
-        (:name group)])]))
+         :class (when (= (:id space) selected-id) "selected")
+         :aria-pressed (str (= (:id space) selected-id))
+         :on-click #(on-select (:id space))}
+        (:name space)])]))
 
 (defn- destination-block [!model]
-  (let [{:keys [destination-group-id groups groups-stale? groups-error
-                show-all-groups?]} @!model]
+  (let [{:keys [destination-space-id spaces spaces-stale? spaces-error
+                show-all-spaces?]} @!model]
     [:section.destination-block {:aria-label "Destination"}
      [:p.destination-heading
       [:span.destination-label "Send to"]
-      [:span.destination-current (destination-label @!model destination-group-id)]]
+      [:span.destination-current (destination-label @!model destination-space-id)]]
      [:div.destination-row
-      [destination-choices @!model destination-group-id
-       (fn [group-id]
-         (if (nil? group-id)
+      [destination-choices @!model destination-space-id
+       (fn [space-id]
+         (if (nil? space-id)
            (select-destination! !model nil)
-           (toggle-destination! !model group-id)))]
-      (when (seq groups)
-        [:button.dest-pill.all-groups
+           (toggle-destination! !model space-id)))]
+      (when (seq spaces)
+        [:button.dest-pill.all-spaces
          {:type "button"
-          :aria-expanded (str (boolean show-all-groups?))
+          :aria-expanded (str (boolean show-all-spaces?))
           :on-click #(do (auto-send/cancel! !model)
-                         (swap! !model update :show-all-groups? not))}
-         (if show-all-groups? "Fewer Groups" "All Groups")])]
-     (all-groups-panel @!model destination-group-id
-                       (fn [group-id] (toggle-destination! !model group-id)))
-     (when groups-stale?
-       [:p.groups-note "Offline Group list. Delivery rechecks membership."])
-     (when (:groups-auth-required? @!model)
-       [:p.groups-note.error "Smriti rejected the saved key. Showing cached Groups."])
-     (when (and destination-group-id
-                (seq groups)
-                (not (some #(= destination-group-id (:id %)) groups)))
-       [:p.groups-note.error
-        "This Group is no longer in your Groups. Smriti will reject a send to it; choose another."])
-     (when groups-error
-       [:p.groups-note.error groups-error])]))
+                         (swap! !model update :show-all-spaces? not))}
+         (if show-all-spaces? "Fewer Spaces" "All Spaces")])]
+     (all-spaces-panel @!model destination-space-id
+                       (fn [space-id] (toggle-destination! !model space-id)))
+     (when spaces-stale?
+       [:p.spaces-note "Offline Space list. Delivery rechecks membership."])
+     (when (:spaces-auth-required? @!model)
+       [:p.spaces-note.error "Smriti rejected the saved key. Showing cached Spaces."])
+     (when (and destination-space-id
+                (seq spaces)
+                (not (some #(= destination-space-id (:id %)) spaces)))
+       [:p.spaces-note.error
+        "This Space is no longer in your Spaces. Smriti will reject a send to it; choose another."])
+     (when spaces-error
+       [:p.spaces-note.error spaces-error])]))
 
 (defn- review-card [system !model]
   (let [{:keys [draft-text sending? auto-send]} @!model
@@ -621,24 +621,24 @@
        "Discard"]]]))
 
 (defn- pending-item [system !model request]
-  (r/with-let [!choice (r/atom (capture/destination-group-id request))
+  (r/with-let [!choice (r/atom (capture/destination-space-id request))
                !busy (r/atom false)]
     (let [model @!model
           state (capture/delivery-state request)
           failed? (capture/retryable? request)
           conflict? (capture/conflicted? request)
-          change? (not= @!choice (capture/destination-group-id request))]
+          change? (not= @!choice (capture/destination-space-id request))]
       [:article.pending-item
        {:class (name state)}
        [:div.pending-head
         [:span.pending-state (state-label state)]
-        [:span.pending-destination (destination-label model (capture/destination-group-id request))]]
+        [:span.pending-destination (destination-label model (capture/destination-space-id request))]]
        [:p.pending-text (capture-text request)]
        (when-let [note (status-note request)]
          [:p.pending-note note])
        (when failed?
          [:div.pending-reassign
-          [:p.pending-reassign-label "Change the destination if this Group is no longer available:"]
+          [:p.pending-reassign-label "Change the destination if this Space is no longer available:"]
           [pending-destination-select model @!choice #(reset! !choice %)]
           [:button.pending-action.primary
            {:type "button"
@@ -675,7 +675,7 @@
        (for [request sent]
          ^{:key (:id request)}
          [:p.sent-item
-          [:span.sent-destination (destination-label model (capture/destination-group-id request))]
+          [:span.sent-destination (destination-label model (capture/destination-space-id request))]
           [:span.sent-text (capture-text request)]])])))
 
 (defn- button-label [phase has-review?]
@@ -778,13 +778,13 @@
     [:p.capture-status "Checking secure delivery…"]]])
 
 (defn- watch-visibility!
-  "Coming back to the app refreshes cached Groups and resumes due delivery.
+  "Coming back to the app refreshes cached Spaces and resumes due delivery.
    Leaving the app cancels auto-send: a hidden review never submits."
   [system !model]
   (let [handler (fn [_]
                   (if (= "visible" (.-visibilityState js/document))
                     (when (= :configured (:delivery-state @!model))
-                      (load-groups! system !model)
+                      (load-spaces! system !model)
                       (sync-now! system !model))
                     (auto-send/cancel! !model)))]
     (.addEventListener js/document "visibilitychange" handler)
@@ -800,14 +800,14 @@
                                :captures []
                                :review-id nil
                                :draft-text ""
-                               :destination-group-id nil
-                               :groups []
+                               :destination-space-id nil
+                               :spaces []
                                :quick-picks []
-                               :groups-configured? false
-                               :groups-stale? false
-                               :groups-auth-required? false
-                               :groups-error nil
-                               :show-all-groups? false
+                               :spaces-configured? false
+                               :spaces-stale? false
+                               :spaces-auth-required? false
+                               :spaces-error nil
+                               :show-all-spaces? false
                                :sending? false
                                :syncing? false})
                _ (refresh-captures! system !model)

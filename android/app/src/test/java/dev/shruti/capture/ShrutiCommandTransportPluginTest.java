@@ -12,7 +12,7 @@ import org.junit.Test;
  * The transport is generic, so URL validation must accept any HTTPS endpoint the caller chooses
  * while still refusing anything that could leak credentials or silently retarget delivery.
  *
- * Group discovery reuses the configured connection's credentials, so its path and cache scope are
+ * Space discovery reuses the configured connection's credentials, so its path and cache scope are
  * the security boundary: discovery must stay on the configured host, never accept an absolute URL
  * from JavaScript, and never persist or return the bearer token itself.
  */
@@ -58,70 +58,70 @@ public class ShrutiCommandTransportPluginTest {
     }
 
     @Test
-    public void acceptsOnlySameOriginAbsoluteGroupPaths() {
-        assertTrue(ShrutiCommandTransportPlugin.isSafeGroupPath("/api/groups"));
-        assertTrue(ShrutiCommandTransportPlugin.isSafeGroupPath("/api/groups/"));
-        assertTrue(ShrutiCommandTransportPlugin.isSafeGroupPath("/api/v2/groups"));
+    public void acceptsOnlySameOriginAbsoluteSpacePaths() {
+        assertTrue(ShrutiCommandTransportPlugin.isSafeSpacePath("/api/spaces"));
+        assertTrue(ShrutiCommandTransportPlugin.isSafeSpacePath("/api/spaces/"));
+        assertTrue(ShrutiCommandTransportPlugin.isSafeSpacePath("/api/v2/spaces"));
 
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath(null));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath(""));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("   "));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("api/groups"));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("//evil.example/api/groups"));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("https://evil.example/api/groups"));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("/api/groups?target=evil"));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("/api/groups#fragment"));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("/api/../secret"));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("/api/./groups"));
-        assertFalse(ShrutiCommandTransportPlugin.isSafeGroupPath("/api\\groups"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath(null));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath(""));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("   "));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("api/spaces"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("//evil.example/api/spaces"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("https://evil.example/api/spaces"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("/api/spaces?target=evil"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("/api/spaces#fragment"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("/api/../secret"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("/api/./spaces"));
+        assertFalse(ShrutiCommandTransportPlugin.isSafeSpacePath("/api\\spaces"));
     }
 
     @Test
-    public void buildsTheGroupsUrlOnTheConfiguredOrigin() {
+    public void buildsTheSpacesUrlOnTheConfiguredOrigin() {
         assertEquals(
-            "https://smriti.example.com/api/groups",
-            ShrutiCommandTransportPlugin.groupsUrl(
+            "https://smriti.example.com/api/spaces",
+            ShrutiCommandTransportPlugin.spacesUrl(
                 "https://smriti.example.com/api/command",
-                "/api/groups"
+                "/api/spaces"
             )
         );
         assertEquals(
-            "https://smriti.example.com:8443/api/groups",
-            ShrutiCommandTransportPlugin.groupsUrl(
+            "https://smriti.example.com:8443/api/spaces",
+            ShrutiCommandTransportPlugin.spacesUrl(
                 "https://smriti.example.com:8443/custom/command",
-                "/api/groups"
+                "/api/spaces"
             )
         );
         assertEquals(
-            "https://smriti.example.com/api/v2/groups",
-            ShrutiCommandTransportPlugin.groupsUrl(
+            "https://smriti.example.com/api/v2/spaces",
+            ShrutiCommandTransportPlugin.spacesUrl(
                 "https://smriti.example.com/api/command",
-                "/api/v2/groups"
+                "/api/v2/spaces"
             )
         );
     }
 
     @Test
-    public void refusesGroupUrlsThatWouldLeaveTheConfiguredOrigin() {
-        assertNull(ShrutiCommandTransportPlugin.groupsUrl(
+    public void refusesSpaceUrlsThatWouldLeaveTheConfiguredOrigin() {
+        assertNull(ShrutiCommandTransportPlugin.spacesUrl(
             "https://smriti.example.com/api/command",
-            "https://evil.example/api/groups"
+            "https://evil.example/api/spaces"
         ));
-        assertNull(ShrutiCommandTransportPlugin.groupsUrl(
+        assertNull(ShrutiCommandTransportPlugin.spacesUrl(
             "https://smriti.example.com/api/command",
-            "//evil.example/api/groups"
+            "//evil.example/api/spaces"
         ));
-        assertNull(ShrutiCommandTransportPlugin.groupsUrl(
+        assertNull(ShrutiCommandTransportPlugin.spacesUrl(
             "https://smriti.example.com/api/command",
-            "/api/groups?target=evil"
+            "/api/spaces?target=evil"
         ));
-        assertNull(ShrutiCommandTransportPlugin.groupsUrl(
+        assertNull(ShrutiCommandTransportPlugin.spacesUrl(
             "https://smriti.example.com/api/command",
-            "/api/groups#fragment"
+            "/api/spaces#fragment"
         ));
-        assertNull(ShrutiCommandTransportPlugin.groupsUrl(
+        assertNull(ShrutiCommandTransportPlugin.spacesUrl(
             "http://smriti.example.com/api/command",
-            "/api/groups"
+            "/api/spaces"
         ));
     }
 
