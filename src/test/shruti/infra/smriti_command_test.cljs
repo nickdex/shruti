@@ -16,7 +16,8 @@
    :content {:type :text
              :text "Buy 20kg potatoes tomorrow."
              :transcript "Buy 20kg potatoes tomorrow."
-             :audio nil}})
+             :audio nil}
+   :destination {:space-id "private-space"}})
 
 (defn- reviewed-and-sent [space-id text]
   (-> (capture/new-recording base-options)
@@ -28,7 +29,8 @@
           "text" "Buy 20kg potatoes tomorrow."
           "client-request-id" "f38b1d22-c4cc-4c0a-8120-8ef4e3f70b51"
           "tags" ["shruti" "todo"]
-          "created-at" "2026-07-27T12:30:00.000Z"}
+          "created-at" "2026-07-27T12:30:00.000Z"
+          "space-id" "private-space"}
          (command/capture->command request))))
 
 (deftest keeps-the-original-occurred-at-instead-of-the-delivery-time
@@ -73,15 +75,17 @@
              (get (command/capture->command (capture/retry failed 0))
                   "client-request-id"))))))
 
-(deftest private-omits-the-space-id
-  (let [sent (reviewed-and-sent nil "A private thought")]
-    (is (not (contains? (command/capture->command sent) "space-id")))
-    (testing "a deliberately Private reassignment also omits the Space"
+(deftest private-capture-requires-a-resolved-space
+  (let [sent (reviewed-and-sent "private-space" "A private thought")]
+    (is (= "private-space" (get (command/capture->command sent) "space-id")))
+    (is (nil? (command/capture->command (reviewed-and-sent nil "No destination"))))
+    (testing "a Private reassignment retains the explicit Space"
       (let [failed (capture/reject (reviewed-and-sent "space-a" "Moved")
                                    {:message "Not a member"})]
-        (is (not (contains? (command/capture->command
-                             (capture/reassign failed nil 0))
-                            "space-id")))))))
+        (is (= "private-space"
+               (get (command/capture->command
+                     (capture/reassign failed "private-space" 0))
+                    "space-id")))))))
 
 (deftest a-new-entry-after-conflict-gets-a-fresh-idempotency-key
   (let [sent (reviewed-and-sent "space-a" "Repeat me")
@@ -96,6 +100,33 @@
               (get fresh-payload "client-request-id")))
     (is (= (:id fresh) (get fresh-payload "client-request-id")))
     (is (= "2026-07-28T08:00:00.000Z" (get fresh-payload "created-at")))))
+
+(deftest discovery-identifies-private-without-guessing-from-a-name
+  (let [payload {:spaces [{:id "shared" :name "Private"}
+                          {:id "mine" :name "Private"}]
+                 :privateSpaceId "mine"
+                 :quickPicks [{:id "shared"}]}
+        result (command/spaces-payload->discovery payload {})]
+    (is (= "mine" (:private-space-id result)))
+    (is (= "mine" (command/destination-id result nil)))
+    (is (= "shared" (command/destination-id result "shared")))
+    (is (nil? (command/destination-id
+               (command/spaces-payload->discovery
+                (assoc payload :privateSpaceId "not-a-member") {}) nil)))
+    (is (nil? (command/destination-id
+               (command/spaces-payload->discovery
+                (dissoc payload :privateSpaceId) {}) nil)))))
+
+(deftest private-selection-is-frozen-in-the-sent-payload
+  (let [model (command/spaces-payload->discovery
+               {:spaces [{:id "shared" :name "Private"}
+                         {:id "mine" :name "Private"}]
+                :privateSpaceId "mine"} {})
+        sent (reviewed-and-sent (command/destination-id model nil) "Private thought")
+        failed (capture/reject sent {:message "Temporary failure"})
+        retry (capture/retry failed 0)]
+    (is (= "mine" (get (command/capture->command sent) "space-id")))
+    (is (= (command/capture->command sent) (command/capture->command retry)))))
 
 (deftest space-discovery-keeps-server-order-and-never-pads-the-picks
   (let [payload {:spaces [{:id "g1" :name "Family"}

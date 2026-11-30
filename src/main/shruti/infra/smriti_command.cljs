@@ -78,7 +78,7 @@
 
    `client-request-id` is the capture id: Smriti deduplicates one User's
    submissions by it, so an automatic retry of this same body cannot create
-   a second Entry. `space-id` is the snapshotted destination and is omitted
+   a second Entry. `space-id` is the snapshotted destination, including
    for Private. Both come from the submitted snapshot, which stays frozen
    across retries; a corrected failed message updates only its snapshot
    destination.
@@ -86,15 +86,15 @@
    `created-at` is the original occurred-at instant: Smriti parses an
    offset date-time as-is, so a note spoken near midnight keeps the day it
    happened rather than the day it was delivered. Returns nil when there is
-   no final text, because the command creates an entry from text only."
+   no final text or destination, because Smriti requires both."
   [request]
   (when-let [text (final-text request)]
-    (let [space-id (some-> (submitted-space-id request) str str/trim not-empty)]
+    (when-let [space-id (some-> (submitted-space-id request) str str/trim not-empty)]
       (cond-> {"command/name" "journal/create-entry"
                "text" text
                "client-request-id" (str (:id request))
-               "tags" ["shruti" "todo"]}
-        space-id (assoc "space-id" space-id)
+               "tags" ["shruti" "todo"]
+               "space-id" space-id}
         (not (str/blank? (str (:occurred-at request))))
         (assoc "created-at" (:occurred-at request))))))
 
@@ -114,6 +114,7 @@
   [payload {:keys [cached? auth-required?]}]
   (let [spaces (vec (keep space-entry (:spaces payload)))
         ids (into #{} (map :id) spaces)
+        private-id (some-> (:privateSpaceId payload) str str/trim not-empty)
         picks (->> (:quickPicks payload)
                    (keep (fn [pick] (some-> (:id pick) str not-empty)))
                    (filter #(contains? ids %))
@@ -121,10 +122,16 @@
                    vec)]
     {:configured? true
      :spaces spaces
+     :private-space-id (when (contains? ids private-id) private-id)
      :quick-picks picks
      :quick-picks-configured? (true? (:quickPicksConfigured payload))
      :stale? (boolean cached?)
      :auth-required? (boolean auth-required?)}))
+
+(defn destination-id
+  "Resolve the Private selection only from the server-identified Space."
+  [model selected-id]
+  (or selected-id (:private-space-id model)))
 
 (defn discover-spaces!
   "Fetch the User's current Spaces and ordered quick picks through the

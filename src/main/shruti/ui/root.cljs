@@ -60,10 +60,11 @@
   (if (and (empty? (:quick-picks model))
            (not (:spaces-configured? model)))
     (->> (:spaces model)
+         (remove #(= (:private-space-id model) (:id %)))
          (sort-by (juxt :name :id))
          (take 3)
          (mapv :id))
-    (:quick-picks model)))
+    (filterv #(not= (:private-space-id model) %) (:quick-picks model))))
 
 (defn- select-destination! [!model space-id]
   ;; Any destination interaction cancels auto-send: changing the audience
@@ -129,6 +130,7 @@
        (fn [result]
          (swap! !model assoc
                 :spaces (vec (:spaces result))
+                :private-space-id (:private-space-id result)
                 :quick-picks (vec (:quick-picks result))
                 :spaces-configured? (boolean (:quick-picks-configured? result))
                 :spaces-stale? (boolean (:stale? result))
@@ -347,8 +349,9 @@
          (js/setTimeout (fn [] (persist-review-text! system !model)) 300)))
 
 (defn- send-review! [system !model]
-  (let [{:keys [review-id draft-text destination-space-id sending?]} @!model
-        review (find-capture @!model review-id)]
+  (let [{:keys [review-id draft-text destination-space-id sending?] :as model} @!model
+        review (find-capture model review-id)
+        space-id (smriti-command/destination-id model destination-space-id)]
     (cond
       sending? nil
 
@@ -358,9 +361,12 @@
       (str/blank? (str draft-text))
       (swap! !model assoc :message "The transcript is empty. Discard it or write something to send.")
 
+      (nil? space-id)
+      (swap! !model assoc :message "Connect to Smriti to identify your Private Space before sending.")
+
       :else
       (let [queued (try
-                     (capture/submit review draft-text destination-space-id (sync/now-ms))
+                     (capture/submit review draft-text space-id (sync/now-ms))
                      (catch :default _ nil))]
         (if (nil? queued)
           (swap! !model assoc :message "This recording cannot be sent as it stands.")
@@ -426,10 +432,12 @@
   (reset! !busy true)
   (let [request (or (find-capture @!model (:id request)) request)
         current (capture/destination-space-id request)
+        space-id (smriti-command/destination-id @!model space-id)
         queued (try
-                 (if (= space-id current)
-                   (capture/retry request (sync/now-ms))
-                   (capture/reassign request space-id (sync/now-ms)))
+                 (cond
+                   (nil? space-id) ::error
+                   (= space-id current) (capture/retry request (sync/now-ms))
+                   :else (capture/reassign request space-id (sync/now-ms)))
                  (catch :default error ::error))]
     (if (= ::error queued)
       (do
@@ -505,29 +513,35 @@
    label])
 
 (defn- destination-choices [model selected-id on-select]
-  [:div.pill-row {:role "group" :aria-label "Send to"}
-   (let [picks (pill-space-ids model)
-         picks (if (and selected-id (not (some #(= selected-id %) picks)))
-                 (conj (vec picks) selected-id)
-                 picks)]
-     [destination-pill "Private" (nil? selected-id) #(on-select nil) :private]
-     (for [space-id picks]
-       ^{:key space-id}
-       [destination-pill (space-name model space-id)
-        (= space-id selected-id)
-        #(on-select space-id)
-        :space]))])
+  (let [picks (pill-space-ids model)
+        picks (if (and selected-id (not= selected-id (:private-space-id model))
+                       (not (some #(= selected-id %) picks)))
+                (conj (vec picks) selected-id)
+                picks)]
+    (into [:div.pill-row {:role "group" :aria-label "Send to"}
+           [destination-pill "Private" (or (nil? selected-id)
+                                            (= selected-id (:private-space-id model)))
+            #(on-select nil) :private]]
+          (for [space-id picks]
+            ^{:key space-id}
+            [destination-pill (space-name model space-id)
+             (= space-id selected-id)
+             #(on-select space-id)
+             :space]))))
 
 (defn- destination-options [model current-id]
-  (let [spaces (sort-by (juxt :name :id) (:spaces model))]
+  (let [spaces (->> (:spaces model)
+                    (remove #(= (:private-space-id model) (:id %)))
+                    (sort-by (juxt :name :id)))]
     (cond-> spaces
-      (and current-id (not (some #(= current-id (:id %)) spaces)))
+      (and current-id (not= current-id (:private-space-id model))
+           (not (some #(= current-id (:id %)) spaces)))
       (into [{:id current-id :name (destination-label model current-id)}]))))
 
 (defn- pending-destination-select [model current-id on-change]
   (let [options (destination-options model current-id)]
     [:select.pending-select
-     {:value (or current-id "")
+     {:value (if (= current-id (:private-space-id model)) "" (or current-id ""))
       :aria-label "Send to"
       :on-change #(on-change (not-empty (.. % -target -value)))}
      [:option {:value ""} "Private"]
@@ -539,7 +553,9 @@
 (defn- all-spaces-panel [model selected-id on-select]
   (when (:show-all-spaces? model)
     [:div.space-list
-     (for [space (sort-by (juxt :name :id) (:spaces model))]
+     (for [space (->> (:spaces model)
+                      (remove #(= (:private-space-id model) (:id %)))
+                      (sort-by (juxt :name :id)))]
        ^{:key (:id space)}
        [:button.space-option
         {:type "button"
@@ -802,6 +818,7 @@
                                :draft-text ""
                                :destination-space-id nil
                                :spaces []
+                               :private-space-id nil
                                :quick-picks []
                                :spaces-configured? false
                                :spaces-stale? false
