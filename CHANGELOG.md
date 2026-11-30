@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] - 2026-11-30
 
 ### Added
 
@@ -15,6 +15,8 @@
   the `spaces` response, and sends `space-id` for the selected destination.
   Captures queued under the previous schema are migrated on read, so pending
   messages keep their destination.
+- Private captures use Smriti's explicitly identified Private Space. If its
+  identity is unavailable, Shruti keeps the review instead of guessing.
 
 ## [0.4.0] - 2026-11-26
 
