@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Smriti journal entries now receive only the `shruti` Tag by default.
+
 ## [0.5.0] - 2026-11-30
 
 ### Added

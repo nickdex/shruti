@@ -93,7 +93,7 @@
       (cond-> {"command/name" "journal/create-entry"
                "text" text
                "client-request-id" (str (:id request))
-               "tags" ["shruti" "todo"]
+               "tags" ["shruti"]
                "space-id" space-id}
         (not (str/blank? (str (:occurred-at request))))
         (assoc "created-at" (:occurred-at request))))))

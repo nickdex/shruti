@@ -28,7 +28,7 @@
   (is (= {"command/name" "journal/create-entry"
           "text" "Buy 20kg potatoes tomorrow."
           "client-request-id" "f38b1d22-c4cc-4c0a-8120-8ef4e3f70b51"
-          "tags" ["shruti" "todo"]
+          "tags" ["shruti"]
           "created-at" "2026-07-27T12:30:00.000Z"
           "space-id" "private-space"}
          (command/capture->command request))))

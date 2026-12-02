@@ -19,7 +19,7 @@ fields.
   "created-at": "2026-07-27T12:30:00.000Z",
   "space-id": "6f1d0a2e-7c4b-4a8e-9f60-2d3c1b0a9e11",
   "client-request-id": "a7e9f2c4-1b2d-4e6f-8a90-123456789abc-1750000000000",
-  "tags": ["shruti", "todo"]
+  "tags": ["shruti"]
 }
 ```
 
@@ -38,7 +38,7 @@ fields.
 - `client-request-id` is Shruti's capture id. It is the idempotency key and
   is scoped by Smriti to the authenticated User. Two separate captures with
   identical text still carry different ids and remain separate Entries.
-- Shruti adds the `shruti` and `todo` Tags and does not upload audio.
+- Shruti adds the `shruti` Tag and does not upload audio.
 
 Smriti validates and authorizes commands as the API key's User. The key is
 not restricted to a command allowlist: protect it as a full User credential.
